@@ -3,6 +3,16 @@ const http = require('http');
 const fs = require('fs');
 const KEY = process.env.GEMINI_API_KEY;
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const PORT = process.env.PORT || 3000;
+const HOST = process.env.RENDER ? '0.0.0.0' : '127.0.0.1'; // Render sets RENDER
+
+// Limit AI calls so a public link cannot use up the quota.
+let day = '', used = 0;
+function checkLimit() {
+  const now = new Date().toDateString();
+  if (now !== day) { day = now; used = 0; }
+  if (++used > 50) throw new Error('The demo has reached its daily limit. Try again tomorrow.');
+}
 
 async function extract(notes) {
   const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local time
@@ -52,12 +62,13 @@ http.createServer(async (req, res) => {
     req.setEncoding('utf8');
     for await (const chunk of req) {
       body += chunk;
-      if (body.length > 50000) throw new Error('Notes are too long.');
+      if (body.length > 10000) throw new Error('Notes are too long.');
     }
     const { notes } = JSON.parse(body);
     if (!notes?.trim()) throw new Error('Paste some notes first.');
+    checkLimit();
     send(200, 'application/json', JSON.stringify(await extract(notes)));
   } catch (e) {
     send(400, 'application/json', JSON.stringify({ error: e.message }));
   }
-}).listen(3000, '127.0.0.1', () => console.log(KEY ? 'Open http://localhost:3000' : 'Missing GEMINI_API_KEY in .env'));
+}).listen(PORT, HOST, () => console.log(KEY ? `Running on port ${PORT}` : 'Missing GEMINI_API_KEY'));
