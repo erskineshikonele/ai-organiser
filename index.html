@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI organiser</title>
+<style>
+body{font:16px/1.5 "Segoe UI",system-ui,sans-serif;background:#eef2f3;color:#14262b;max-width:720px;margin:auto;padding:24px}
+textarea{width:100%;box-sizing:border-box;min-height:140px;font:inherit;padding:10px}
+button{font:inherit;background:#0b6a6f;color:#fff;border:0;border-radius:4px;padding:8px 14px;cursor:pointer}
+ul{list-style:none;padding:0}
+li{background:#fff;border-left:5px solid #9bb;margin:6px 0;padding:8px 12px}
+li.high{border-color:#c2410c}li.done span{text-decoration:line-through;opacity:.55}
+small{display:block;color:#52686e}li button{padding:2px 8px;font-size:13px}
+</style>
+<h1>AI organiser</h1>
+<textarea id="notes" placeholder="Paste meeting notes or a voice-note transcript"></textarea>
+<button id="go">Sort my notes</button>
+<p id="msg" role="status"></p>
+<h2>Do these first</h2><ul id="top"></ul>
+<h2>Needs your input</h2><ul id="ask"></ul>
+<h2>Everything else</h2><ul id="rest"></ul>
+<h2>Done</h2><ul id="done"></ul>
+<script>
+const $ = id => document.getElementById(id);
+let tasks = [];
+try { tasks = JSON.parse(localStorage.getItem('tasks')) || []; } catch {}
+const rank = { high: 0, medium: 1, low: 2 };
+const save = () => { localStorage.setItem('tasks', JSON.stringify(tasks)); draw(); };
+
+function item(t) {
+  const li = document.createElement('li');
+  li.className = t.priority + (t.done ? ' done' : '');
+  const box = document.createElement('input');
+  box.type = 'checkbox'; box.checked = t.done;
+  box.onchange = () => { t.done = box.checked; save(); };
+  const title = document.createElement('span');
+  title.textContent = ' ' + t.title;
+  const info = document.createElement('small');
+  const overdue = !t.done && t.due && t.due < new Date().toLocaleDateString('en-CA');
+  info.textContent = `${t.project}, ${t.priority} priority, owner: ${t.owner || 'unknown'}, due: ${t.due || 'unknown'}${overdue ? ' (overdue)' : ''} `;
+  for (const [key, label] of [['owner', 'Set owner'], ['due', 'Set date']]) {
+    if (t[key]) continue;
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = () => {
+      const v = prompt(key === 'due' ? 'Due date (YYYY-MM-DD)' : 'Who owns this?');
+      if (!v || (key === 'due' && !/^\d{4}-\d{2}-\d{2}$/.test(v))) return;
+      t[key] = v; save();
+    };
+    info.append(b, ' ');
+  }
+  li.append(box, title, info);
+  return li;
+}
+
+function draw() {
+  const open = tasks.filter(t => !t.done).sort((a, b) =>
+    (a.due || '9999').localeCompare(b.due || '9999') || rank[a.priority] - rank[b.priority]);
+  const unclear = open.filter(t => !t.owner || !t.due);
+  const clear = open.filter(t => t.owner && t.due);
+  const lists = { top: clear.slice(0, 3), ask: unclear, rest: clear.slice(3), done: tasks.filter(t => t.done) };
+  for (const [id, list] of Object.entries(lists)) $(id).replaceChildren(...list.map(item));
+}
+
+$('go').onclick = async () => {
+  $('go').disabled = true; $('msg').textContent = 'Reading your notes...';
+  try {
+    const res = await fetch('/extract', { method: 'POST', body: JSON.stringify({ notes: $('notes').value }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+
+    // Update an open task with the same title instead of adding it twice.
+    const key = t => t.title.toLowerCase().replace(/\b(the|a|an)\b|[^a-z0-9]/g, '');
+    for (const t of data.tasks) {
+      const old = tasks.find(o => !o.done && key(o) === key(t));
+      if (old) {
+        old.owner = t.owner || old.owner;
+        old.due = t.due || old.due;
+        old.priority = t.priority;
+      } else {
+        tasks.push({ ...t, done: false });
+      }
+    }
+
+    $('msg').textContent = data.summary;
+    $('notes').value = '';
+    save();
+  } catch (e) { $('msg').textContent = e.message; }
+  $('go').disabled = false;
+};
+draw();
+</script>
+</html>
