@@ -66,3 +66,6 @@ weekend. Testing the voice-note sample caught it.
 
 \- The AI service is sometimes busy (error 503), so you have to try again.
 
+
+## Live demo
+https://ai-organiser-4ygm.onrender.com/ (takes about a minute to wake up). Please use made-up notes, as free-tier AI requests may be used by Google.
